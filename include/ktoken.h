@@ -47,7 +47,7 @@ typedef enum : uint8_t {
     TOKEN_GREATER, // >
     TOKEN_LESS, // <
 
-    TOKEN_I8,
+    TOKEN_I8, // must be first
     TOKEN_I16,
     TOKEN_I32,
     TOKEN_I64,
@@ -56,6 +56,8 @@ typedef enum : uint8_t {
     TOKEN_UI16,
     TOKEN_UI32,
     TOKEN_UI64,
+
+    TOKEN_CAST, // as
 
     TOKEN_SEMICOLON,
 
@@ -122,6 +124,7 @@ static kTokenType kLexerGetTokenTypeFromStr(const kString *string) {
     if (!strcmp(string->buffer, "print")) return TOKEN_PRINT;
     if (!strcmp(string->buffer, "import")) return TOKEN_IMPORT;
     if (!strcmp(string->buffer, "const")) return TOKEN_CONST;
+    if (!strcmp(string->buffer, "as")) return TOKEN_CAST;
     if (!strcmp(string->buffer, "+")) return TOKEN_ADD;
     if (!strcmp(string->buffer, "-")) return TOKEN_SUB;
     if (!strcmp(string->buffer, "*")) return TOKEN_MULT;
@@ -143,6 +146,60 @@ static kTokenType kLexerGetTokenTypeFromStr(const kString *string) {
     if (temp.isNumeric) return temp.isFloatingPoint ? TOKEN_DOUBLE : TOKEN_INT;
 
     return TOKEN_IDENTIFIER;
+}
+
+static const char *kTokenToString(const kTokenType type) {
+    static const char *const table[] = {
+        [TOKEN_STRING] = "TOKEN_STRING",
+        [TOKEN_DOUBLE] = "TOKEN_DOUBLE",
+        [TOKEN_INT] = "TOKEN_INT",
+        [TOKEN_TRUE] = "TOKEN_TRUE",
+        [TOKEN_FALSE] = "TOKEN_FALSE",
+        [TOKEN_INT_DEF] = "TOKEN_INT_DEF",
+        [TOKEN_DOUBLE_DEF] = "TOKEN_DOUBLE_DEF",
+        [TOKEN_BOOL_DEF] = "TOKEN_BOOL_DEF",
+        [TOKEN_STRING_DEF] = "TOKEN_STRING_DEF",
+        [TOKEN_CHAR_DEF] = "TOKEN_CHAR_DEF",
+        [TOKEN_VOID_DEF] = "TOKEN_VOID_DEF",
+        [TOKEN_ADD] = "TOKEN_ADD",
+        [TOKEN_SUB] = "TOKEN_SUB",
+        [TOKEN_MULT] = "TOKEN_MULT",
+        [TOKEN_DIV] = "TOKEN_DIV",
+        [TOKEN_ASSIGN] = "TOKEN_ASSIGN",
+        [TOKEN_EQUALS] = "TOKEN_EQUALS",
+        [TOKEN_FUNC_DEF] = "TOKEN_FUNC_DEF",
+        [TOKEN_RIGHT_ARROW] = "TOKEN_RIGHT_ARROW",
+        [TOKEN_LEFT_ARROW] = "TOKEN_LEFT_ARROW",
+        [TOKEN_LBRACE] = "TOKEN_LBRACE",
+        [TOKEN_RBRACE] = "TOKEN_RBRACE",
+        [TOKEN_LPAREN] = "TOKEN_LPAREN",
+        [TOKEN_RPAREN] = "TOKEN_RPAREN",
+        [TOKEN_GREATER] = "TOKEN_GREATER",
+        [TOKEN_LESS] = "TOKEN_LESS",
+        [TOKEN_I8] = "TOKEN_I8",
+        [TOKEN_I16] = "TOKEN_I16",
+        [TOKEN_I32] = "TOKEN_I32",
+        [TOKEN_I64] = "TOKEN_I64",
+        [TOKEN_UI8] = "TOKEN_UI8",
+        [TOKEN_UI16] = "TOKEN_UI16",
+        [TOKEN_UI32] = "TOKEN_UI32",
+        [TOKEN_UI64] = "TOKEN_UI64",
+        [TOKEN_CAST] = "TOKEN_CAST",
+        [TOKEN_SEMICOLON] = "TOKEN_SEMICOLON",
+        [TOKEN_IDENTIFIER] = "TOKEN_IDENTIFIER",
+        [TOKEN_CONST] = "TOKEN_CONST",
+        [TOKEN_REFERENCE] = "TOKEN_REFERENCE",
+        [TOKEN_IMPORT] = "TOKEN_IMPORT",
+        [TOKEN_PRINT] = "TOKEN_PRINT",
+        [TOKEN_EOF] = "TOKEN_EOF",
+    };
+
+    constexpr size_t count = sizeof(table) / sizeof(table[0]);
+    const size_t idx = (size_t)type;
+    if (idx >= count || table[idx] == nullptr) {
+        return "TOKEN_UNKNOWN";
+    }
+    return table[idx];
 }
 
 // piti - joins tokens into symbols, example:
