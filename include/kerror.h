@@ -237,8 +237,8 @@ static void kPrintError(const kError *err, const kSourceFile *file, const char *
     for (size_t i = 0; i < pad_len; i++) col_padding[i] = ' ';
     col_padding[pad_len] = '\0';
 
-    printf("  %s | %s%s%s%s\n", padding, col_padding, kC_bg_magenta, squiggle, kC_reset);
-    printf("%s%s%s\n", bgcolor ? bgcolor : kC_bg_red, err->msg.buffer, kC_reset);
+    printf("  %s | %s%s%s%s%s\n", padding, col_padding, kC_bg_magenta, kC_b_yellow, squiggle, kC_reset);
+    printf("%s%s%s%s\n", bgcolor ? bgcolor : kC_bg_red, kC_b_yellow, err->msg.buffer, kC_reset);
 }
 
 
