@@ -17,6 +17,8 @@ typedef enum : uint8_t{
     AST_NODE_ASSIGN_STMT,
     AST_NODE_PRINT_STMT,
     AST_NODE_RETURN_STMT,
+    AST_NODE_CAST,
+    AST_NODE_VAR_EXPR,
     AST_NODE_BLOCK
 } kASTNodeType;
 
@@ -34,6 +36,11 @@ typedef struct kASTNode_s {
     // stuff for error handling
     size_t offset;
     size_t length;
+
+    // what data type does this node give
+    kValueType dataType;
+    // is this node's data unsigned
+    bool isDataUnsigned;
     union {
         struct {
             kVariant value;
@@ -53,6 +60,15 @@ typedef struct kASTNode_s {
             struct kASTNode_s *assignValue;
             kString varName;
         } kAST_AssignStmt;
+        struct {
+            struct kASTNode_s *castValue;
+            int isTargetUnsigned;
+            bool isImplicit;
+            kValueType targetType;
+        } kAST_CastExpr;
+        struct {
+            kString varName;
+        } kAST_VarExpr;
     };
 } kASTNode;
 
@@ -86,8 +102,8 @@ static kVariant kEvaluateNode(kASTNode *node) {
 
                 kAddErrorT(
                     &errStr,
-                    0,
-                    0,
+                    node->offset,
+                    node->length,
                     true,
                     ERR_SEMANTIC_TYPE_MISMATCH
                 );
@@ -100,8 +116,8 @@ static kVariant kEvaluateNode(kASTNode *node) {
             outputValue.type = a.type;
 
 #define APPLY_BINOP(int_op, double_op) \
-        if (a.type == TYPE_INT) { \
-            kValSetInt(&outputValue, kValGetInt(&a) int_op kValGetInt(&b)); \
+        if (a.type <= TYPE_I64) { \
+            kValSetI64(&outputValue, kValGetI64(&a) int_op kValGetI64(&b)); \
         } else if (a.type == TYPE_DOUBLE) { \
             kValSetDouble(&outputValue, kValGetDouble(&a) double_op kValGetDouble(&b)); \
         }
@@ -127,7 +143,7 @@ static kVariant kEvaluateNode(kASTNode *node) {
             return outputValue;
         }
 
-        case AST_NODE_ASSIGN_STMT:
+        case AST_NODE_ASSIGN_STMT: {
             const size_t idx = kFindMemoryField(evaluationMemory, &node->kAST_AssignStmt.varName);
             kVariant value = kEvaluateNode(node->kAST_AssignStmt.assignValue);
             if (value.type == evaluationMemory->types[idx]) {
@@ -136,10 +152,29 @@ static kVariant kEvaluateNode(kASTNode *node) {
             else {
                 const kString errMsg = kStrMakeFromC("Cannot assign a different type to this variable");
                 kAddErrorT(&errMsg, node->offset, node->length, true, ERR_SEMANTIC_TYPE_MISMATCH);
-                kCheckErrors();
             }
 
             break;
+        }
+        case AST_NODE_CAST: {
+            kVariant value = kEvaluateNode(node->kAST_CastExpr.castValue);
+            if (!kCanCast(value.type, value.isUnsigned, node->kAST_CastExpr.targetType, node->kAST_CastExpr.isTargetUnsigned)) {
+                char errBuffer[128];
+                snprintf(errBuffer, sizeof(errBuffer), "Cannot cast %s to %s", kVariantTypeToString(value),
+                    kVariantTypeToString((kVariant) { .type = node->kAST_CastExpr.targetType, .isUnsigned = node->kAST_CastExpr.isTargetUnsigned }));
+                const kString errMsg = kStrMakeFromC(errBuffer);
+                kAddErrorT(&errMsg, node->offset, node->length, true, ERR_SEMANTIC_TYPE_MISMATCH);
+            }
+            return kCastVariant(value, node->kAST_CastExpr.targetType, node->kAST_CastExpr.isTargetUnsigned);
+        }
+        case AST_NODE_VAR_EXPR: {
+            const size_t memField = kFindMemoryField(evaluationMemory, &node->kAST_VarExpr.varName);
+            if (memField == (size_t) -1) {
+                kString errMsg = kStrMakeFromF(35 + node->kAST_VarExpr.varName.length, "Variable '%s' not defined in scope", node->kAST_VarExpr.varName);
+                kAddErrorT(&errMsg, node->offset, node->length, true, ERR_SEMANTIC_UNDEF_SYMBOL);
+            }
+            return evaluationMemory->memory[memField].value;
+        }
         default:
             break;
     }
