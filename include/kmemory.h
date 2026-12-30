@@ -53,6 +53,7 @@ static void kAddMemoryField(kRuntimeMemory *memory, const kString *key, const kV
 }
 
 [[nodiscard]]
+// if not found, returns size_t max ((size_t) -1)
 static size_t kFindMemoryField(const kRuntimeMemory *memory, const kString *key) {
     for (size_t i = 0; i < memory->length; i++) {
         if (kStrEquals(&memory->memory[i].key, key))
