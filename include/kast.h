@@ -96,9 +96,7 @@ static kVariant kEvaluateNode(kASTNode *node) {
             kVariant b = kEvaluateNode(node->kAST_BinaryExpr.right);
 
             if (a.type != b.type) {
-                kString errStr;
-                kStrMake(&errStr);
-                kStrSet(&errStr, "Cannot operate on mismatched types.");
+                kString errStr = kStrMakeFromF(128, "Cannot operate on mismatched types (%s and %s)", kTypeToString(a.type), kTypeToString(b.type));
 
                 kAddErrorT(
                     &errStr,
@@ -108,7 +106,6 @@ static kVariant kEvaluateNode(kASTNode *node) {
                     ERR_SEMANTIC_TYPE_MISMATCH
                 );
 
-                printf("a\n");
                 return kDefaultValueOfType(a.type);
             }
 

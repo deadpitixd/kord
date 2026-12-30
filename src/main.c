@@ -93,7 +93,7 @@ int main(const int argc, char** argv) {
     for (size_t i = 0; i < evaluationMemory->length; i++) {
         const kString *varName = &evaluationMemory->memory[i].key;
         kValAsString(kGetMemoryValue(&mem, varName), xVariableBuffer, 1023);
-        printf("Got value %s at field '%s' in memory\n", xVariableBuffer, varName->buffer);
+        printf("Got value %s at field '%s' of type '%s' in memory\n", xVariableBuffer, varName->buffer, kVariantTypeToString(evaluationMemory->memory[i].value));
     }
 #endif
 

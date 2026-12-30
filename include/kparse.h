@@ -8,19 +8,24 @@
 #include <ktoken.h>
 #include <kerror.h>
 #include <kast.h>
+#include <kscope.h>
 
 typedef struct {
     kToken *tokens;
     size_t tokenCount;
     size_t tokenSize;
     size_t cursor;
+
+    kScope parentScope;
 } kParser;
 
 typedef struct {
     kValueType targetType;
     bool isUnsigned;
     bool allowImplicitCast;
-} kTypeContext;
+
+    kScope *scope;
+} kContext;
 
 static void kInitParser(kParser *parser) {
     parser->tokenSize = 1;
@@ -32,6 +37,9 @@ static void kInitParser(kParser *parser) {
         kHandleError(kAddError(&msg, 0, 0, true));
     }
     parser->tokens = temp;
+
+    parser->parentScope.symbolTable = kInitSymbolTable();
+    parser->parentScope.length = 0;
 }
 
 static void kAddToken(kParser *parser, const kToken *token) {
@@ -94,7 +102,7 @@ static kToken *kParserExpect(kParser *parser, const kTokenType type) {
 }
 
 [[nodiscard]]
-static kASTNode *kParsePrimary(kParser *parser) {
+static kASTNode *kParsePrimary(kParser *parser, kContext *context) {
     if (kParserIsAtEnd(parser) || kParserCheck(parser, TOKEN_SEMICOLON)) {
         return nullptr;
     }
@@ -144,8 +152,8 @@ static kASTNode *kParsePrimary(kParser *parser) {
 }
 
 [[nodiscard]]
-static kASTNode *kParseExpression(kParser *parser, kTypeContext context) {
-    kASTNode *left = kParsePrimary(parser);
+static kASTNode *kParseExpression(kParser *parser, kContext *context) {
+    kASTNode *left = kParsePrimary(parser, context);
     if (left == nullptr) return nullptr;
 
     while (!kParserIsAtEnd(parser) && (kParserCheck(parser, TOKEN_ADD) || kParserCheck(parser, TOKEN_SUB) ||
@@ -172,7 +180,7 @@ static kASTNode *kParseExpression(kParser *parser, kTypeContext context) {
 
         kParserAdvance(parser);
 
-        kASTNode *right = kParsePrimary(parser);
+        kASTNode *right = kParsePrimary(parser, context);
         if (right == nullptr) {
             return left;
         }
@@ -194,13 +202,13 @@ static kASTNode *kParseExpression(kParser *parser, kTypeContext context) {
             wrapped_right->nodeType = AST_NODE_CAST;
 
             wrapped_left->kAST_CastExpr.castValue = left;
-            wrapped_left->kAST_CastExpr.isTargetUnsigned = context.isUnsigned;
-            wrapped_left->kAST_CastExpr.targetType = context.targetType;
+            wrapped_left->kAST_CastExpr.isTargetUnsigned = context->isUnsigned;
+            wrapped_left->kAST_CastExpr.targetType = context->targetType;
             wrapped_left->kAST_CastExpr.isImplicit = true;
 
             wrapped_right->kAST_CastExpr.castValue = right;
-            wrapped_right->kAST_CastExpr.isTargetUnsigned = context.isUnsigned;
-            wrapped_right->kAST_CastExpr.targetType = context.targetType;
+            wrapped_right->kAST_CastExpr.isTargetUnsigned = context->isUnsigned;
+            wrapped_right->kAST_CastExpr.targetType = context->targetType;
             wrapped_right->kAST_CastExpr.isImplicit = true;
 
             wrapped_left->isExpr = true;
@@ -264,6 +272,14 @@ static kASTNode *kParseTokens(kParser *parser) {
     kASTNode *tail = nullptr;
     bool isConst = false;
 
+    kContext context = {
+        .targetType = TYPE_VOID,
+        .isUnsigned = false,
+        .allowImplicitCast = true,
+        .scope = &parser->parentScope,
+    };
+    *context.scope = parser->parentScope;
+
     while (!kParserIsAtEnd(parser)) {
         if (kParserCheck(parser, TOKEN_CONST)) {
             if (isConst) {
@@ -289,14 +305,39 @@ static kASTNode *kParseTokens(kParser *parser) {
 
             kString variableName = kParserPeek(parser)->lexeme;
 
+            const kSymbolTableField *field = kGetSymTableField(&context.scope->symbolTable, kFindSymbolTableKey(&context.scope->symbolTable, variableName.buffer));
+
+            if (field->isConst) {
+                kString errMsg = kStrMakeFromF(128, "Cannot reassign variable '%s' as it's marked const", variableName.buffer);
+                kAddError(&errMsg, assignNode->offset, assignNode->length, true);
+            }
+
             kParserAdvance(parser);
             kParserAdvance(parser);
 
-            // @todo: Make this use symbol table
-            kASTNode *value = kParseExpression(parser, (kTypeContext) {.isUnsigned = false, .targetType = 0, .allowImplicitCast = true });
+            kASTNode *wrapped_value;
+
+            kASTNode *value = kParseExpression(parser, &(kContext) {.isUnsigned = false, .targetType = 0, .allowImplicitCast = true, .scope = context.scope });
+            if (value->nodeType == AST_NODE_LITERAL && kIsValueIntDef(value->kAST_LiteralExpr.value.type)) {
+                wrapped_value = (kASTNode*) malloc(sizeof(kASTNode));
+                wrapped_value->nodeType = AST_NODE_CAST;
+                wrapped_value->offset = value->offset;
+                wrapped_value->length = value->length;
+
+                wrapped_value->isExpr = true;
+
+                wrapped_value->kAST_CastExpr.castValue = value;
+                wrapped_value->kAST_CastExpr.isImplicit = true;
+
+                wrapped_value->kAST_CastExpr.isTargetUnsigned = field->isUnsigned;
+                wrapped_value->kAST_CastExpr.targetType = field->type;
+            }
+            else {
+                wrapped_value = value;
+            }
 
             assignNode->kAST_AssignStmt.varName = variableName;
-            assignNode->kAST_AssignStmt.assignValue = value;
+            assignNode->kAST_AssignStmt.assignValue = wrapped_value;
 
             kParserExpect(parser, TOKEN_SEMICOLON);
 
@@ -335,11 +376,16 @@ static kASTNode *kParseTokens(kParser *parser) {
 
             varDeclNode->kAST_VarDeclStmt.varName = kParserAdvance(parser)->lexeme;
 
+            const size_t index = kAddSymbolTableValue(&context.scope->symbolTable, varDeclNode->kAST_VarDeclStmt.varName.buffer, varDeclNode->kAST_VarDeclStmt.valueType);
+            kSymbolTableField *field = kGetSymTableField(&context.scope->symbolTable, index);
+
+            field->isConst = varDeclNode->kAST_VarDeclStmt.isConst;
+
             if (kParserPeek(parser)->type == TOKEN_ASSIGN) {
                 kParserAdvance(parser);
 
                 varDeclNode->kAST_VarDeclStmt.defaultValue = kParseExpression(parser,
-                    (kTypeContext) {.isUnsigned = false, .targetType = varDeclNode->kAST_VarDeclStmt.valueType, .allowImplicitCast = true});
+                    &(kContext) {.isUnsigned = false, .targetType = varDeclNode->kAST_VarDeclStmt.valueType, .allowImplicitCast = true, .scope = context.scope});
             } else {
                 varDeclNode->kAST_VarDeclStmt.defaultValue = nullptr;
             }
