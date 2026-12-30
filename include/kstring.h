@@ -9,7 +9,9 @@
 #include <stdio.h>
 #include <string.h>
 #include <malloc.h>
+
 #include <stdlib.h>
+#include <stdarg.h>
 
 typedef struct kstring_s {
     char *buffer;  // the string
@@ -133,6 +135,21 @@ static kString kStrMakeFromC(const char *buffer) {
     kStrMake(&str);
     kStrSet(&str, buffer);
     return str;
+}
+
+// make from formatted string, if not formatted use kStrMakeFromC(const char*)
+// max is the amount of memory required to store the formatted string
+// MEMORY MUST BE MANUALLY FREED
+[[nodiscard]]
+static kString kStrMakeFromF(const size_t max, const char *restrict format, ...) {
+    char *buffer = (char*)malloc(sizeof(char) * (max + 1));
+
+    va_list args;
+    va_start(args, format);
+    vsnprintf(buffer, max + 1, format, args);
+    va_end(args);
+
+    return kStrMakeFromC(buffer);
 }
 
 static inline void kStrDestroy(kString* str) {
